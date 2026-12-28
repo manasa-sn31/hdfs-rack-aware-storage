@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RackGuard: HDFS rack-aware replication demo</title>
+<style>
+body{margin:0 auto;max-width:640px;padding:20px;font-family:system-ui,sans-serif;background:#eef2f5;color:#16283a}
+h1{margin:0 0 4px;font-size:1.6rem}
+p{line-height:1.5}
+button{font:inherit;padding:10px 14px;border:2px solid #16283a;background:#fff;color:#16283a;border-radius:6px;cursor:pointer}
+label{display:block;margin:12px 0}
+.racks{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:16px 0}
+.rack{background:#16283a;border-radius:6px;padding:8px;color:#fff}
+.rack button{width:100%;padding:6px;margin-bottom:6px;font-size:.85rem}
+.node{height:26px;line-height:26px;margin-top:4px;background:#33495f;font-size:.75rem;text-align:center;border-radius:3px}
+.node.copy{background:#ffc53d;color:#16283a;font-weight:700}
+.rack.down{background:#a8323e}
+.rack.down .node{opacity:.35}
+#status{font-weight:700;min-height:3em}
+</style>
+</head>
+<body>
+<h1>RackGuard</h1>
+<p>See how HDFS keeps a file block safe when a whole rack fails. Place a block, then tap a rack to switch it off.</p>
+<label><input type="checkbox" id="aware" checked> Rack awareness on</label>
+<button id="place">Place a new block</button>
+<div class="racks" id="racks"></div>
+<p id="status" aria-live="polite"></p>
+<p>3 racks, 8 DataNodes each, replication factor 3. This is a simulation, not a real cluster.</p>
+<script>
+const pick = a => a[Math.floor(Math.random() * a.length)];
+const nodes = [...Array(24).keys()];
+const rack = n => Math.floor(n / 8);
+let copies = [], down = new Set();
+
+function place() {
+  down.clear();
+  const first = pick(nodes);
+  if (document.getElementById('aware').checked) {
+    const second = pick(nodes.filter(n => rack(n) !== rack(first)));
+    const third = pick(nodes.filter(n => rack(n) === rack(second) && n !== second));
+    copies = [first, second, third];
+  } else {
+    const rest = nodes.filter(n => n !== first);
+    const second = pick(rest);
+    copies = [first, second, pick(rest.filter(n => n !== second))];
+  }
+  draw();
+}
+
+function draw() {
+  const box = document.getElementById('racks');
+  box.innerHTML = '';
+  for (let r = 0; r < 3; r++) {
+    const d = document.createElement('div');
+    d.className = 'rack' + (down.has(r) ? ' down' : '');
+    const b = document.createElement('button');
+    b.textContent = 'Rack ' + (r + 1) + (down.has(r) ? ' off' : ' on');
+    b.onclick = () => { down.has(r) ? down.delete(r) : down.add(r); draw(); };
+    d.appendChild(b);
+    for (const n of nodes.filter(n => rack(n) === r)) {
+      const e = document.createElement('div');
+      const has = copies.includes(n);
+      e.className = 'node' + (has ? ' copy' : '');
+      e.textContent = (has ? 'Copy ' + (copies.indexOf(n) + 1) : 'DN' + (n + 1));
+      d.appendChild(e);
+    }
+    box.appendChild(d);
+  }
+  const alive = copies.filter(n => !down.has(rack(n))).length;
+  const used = new Set(copies.map(rack)).size;
+  document.getElementById('status').textContent =
+    alive === 0 ? 'Block lost: every copy is on a rack that is off.'
+    : alive + ' of 3 copies available. The block is spread over ' + used + (used === 1 ? ' rack.' : ' racks.');
+}
+document.getElementById('place').onclick = place;
+document.getElementById('aware').onchange = place;
+place();
+</script>
+</body>
+</html>
